@@ -111,7 +111,8 @@ def render_table(rows: list[tuple[str, ...]], headers: tuple[str, ...]) -> str:
     return "\n".join(out)
 
 
-def audit(claude_root: Path, top: int | None, as_json: bool) -> int:
+def audit(claude_root: Path, top: int | None, as_json: bool,
+          by_source: bool = False) -> int:
     skills = find_skills(claude_root)
     if not skills:
         print(f"No SKILL.md files found under {claude_root}", file=sys.stderr)
@@ -153,6 +154,23 @@ def audit(claude_root: Path, top: int | None, as_json: bool) -> int:
     print(f"  ~{monthly_tokens:,} tokens/month → ~${monthly_cost:,.2f}/month "
           f"just to *list* your skills.")
     print()
+    if by_source:
+        agg: dict[str, tuple[int, int]] = {}
+        for s in skills:
+            tok, cnt = agg.get(s.source, (0, 0))
+            agg[s.source] = (tok + s.frontmatter_tokens, cnt + 1)
+        rows_src = sorted(
+            ((tok, cnt, src) for src, (tok, cnt) in agg.items()),
+            reverse=True,
+        )
+        pct_rows = [
+            (f"{tok:,}", f"{tok / total_tokens * 100:.1f}%", cnt, src)
+            for tok, cnt, src in rows_src
+        ]
+        print("Cleanup leverage by source (uninstall one marketplace → big win):")
+        print(render_table(pct_rows, headers=("tokens", "share", "skills", "source")))
+        print()
+
     show = skills[:top] if top else skills
     rows = [(s.frontmatter_tokens, s.source, s.name[:60]) for s in show]
     print(render_table(rows, headers=("tokens", "source", "skill")))
@@ -171,9 +189,11 @@ def main() -> int:
                    help="Claude config root (default: ~/.claude)")
     a.add_argument("--top", type=int, default=None, help="Show only top N skills")
     a.add_argument("--json", action="store_true", help="Emit JSON")
+    a.add_argument("--by-source", action="store_true",
+                   help="Aggregate by source (marketplace) — shows biggest cleanup wins")
     args = parser.parse_args()
     if args.cmd == "audit":
-        return audit(Path(args.root), args.top, args.json)
+        return audit(Path(args.root), args.top, args.json, args.by_source)
     return 2
 
 
